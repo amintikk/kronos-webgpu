@@ -155,6 +155,10 @@ The code is released under the [MIT License](LICENSE). Third-party components ke
 
 Full details are on the [licenses page](https://kronos.aminox.dev/en/licenses/).
 
+## Also by the author
+
+[**Hindsight**](https://hindsight.aminox.dev/) is a free, open-source (AGPL-3.0) Pine Script v6 backtester. It uses the full real history of more than 2,700 crypto markets and has an optimizer with out-of-sample validation. Every strategy gets a robustness report with eight checks, a score from 0 to 100 and a plain verdict. It also exposes an MCP server and REST API for AI agents.
+
 ## Acknowledgements
 
 Built on the work of the [Kronos](https://github.com/shiyu-coder/Kronos) authors (Shi et al.), Amazon Science's [Chronos](https://github.com/amazon-science/chronos-forecasting) team and the [ONNX Runtime](https://onnxruntime.ai/) project.
