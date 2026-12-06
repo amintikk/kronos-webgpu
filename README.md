@@ -1,118 +1,160 @@
-<img src="assets/icon.svg" width="64" height="64" alt="">
+<div align="center">
+
+<img src="assets/icon.svg" width="72" height="72" alt="Kronos WebGPU logo">
 
 # Kronos WebGPU
 
-Predicción de velas (criptomonedas u otro OHLCV) con modelos de series temporales que se ejecutan
-**en el navegador**: WebGPU si está disponible y WebAssembly con hilos si no. No hay backend: la web
-es estática, los pesos se descargan una vez a la caché del navegador y las velas se piden
-directamente a la bolsa.
+**Candlestick forecasting with foundation models, running entirely in your browser.**
 
-**Pruébalo:** https://kronos.aminox.dev (página de presentación) · https://kronos.aminox.dev/app/ (la app)
+WebGPU when available, multithreaded WebAssembly when not. No backend, no account, no data leaves your machine.
 
-> No es asesoramiento financiero. Los modelos dan escenarios estadísticos que a menudo fallan; la app
-> incluye backtest precisamente para comprobarlo.
+[**Live demo**](https://kronos.aminox.dev/en/) · [**Open the app**](https://kronos.aminox.dev/en/app/) · [Versión en español](https://kronos.aminox.dev/)
 
-## Estructura del sitio
+[![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
+![WebGPU](https://img.shields.io/badge/WebGPU-WASM%20fallback-6E56CF)
+![ONNX Runtime Web](https://img.shields.io/badge/ONNX%20Runtime-Web-005CED)
+![TypeScript](https://img.shields.io/badge/TypeScript-strict-3178C6)
 
-| Ruta | Archivo | Contenido |
-|---|---|---|
-| `/` | `index.html`, `src/site/` | Presentación del proyecto con una predicción de ejemplo (`public/demo.json`) |
-| `/app/` | `app/index.html`, `src/main.ts` | La herramienta |
-| `/aviso-legal/`, `/privacidad/`, `/terminos/`, `/licencias/` | `*/index.html` | Textos legales |
+<img src="public/shots/app-dark-en.jpg" alt="Kronos WebGPU app: BTC/USDT candles with a forecast fan of percentiles and sampled paths" width="900">
 
-Cada página existe en español (`/`) y en inglés (`/en/`, mismas rutas traducidas: `/en/app/`,
-`/en/legal-notice/`, `/en/privacy/`, `/en/terms/`, `/en/licenses/`). Son HTML estático por idioma, con
-`hreflang` cruzado (x-default en inglés), canonical propio y sitemap con alternativas. El selector de
-idioma enlaza a la página equivalente, que Vite toma de esas etiquetas al compilar.
+</div>
 
-Los textos de la app y de las figuras pasan por `t('texto en español')` (`src/i18n.ts`); el inglés está
-en `src/i18n.en.ts` y `tests/i18n.test.ts` falla si alguno no tiene traducción.
+> [!WARNING]
+> This is not financial advice. The models produce statistical scenarios that are often wrong. The app ships with a backtest precisely so you can measure how often.
 
-Las páginas estáticas comparten cabecera y pie (`src/site/partials/`), que Vite inserta al compilar.
-`public/demo.json` se regenera con `KRONOS_MODELS=/ruta/a/modelos node tools/make_demo.ts > public/demo.json`.
+## Highlights
 
-## Qué incluye
+- **Five models, one click.** [Kronos](https://github.com/shiyu-coder/Kronos) mini, small and base (MIT), plus Amazon's [Chronos-Bolt](https://github.com/amazon-science/chronos-forecasting) tiny and small (Apache-2.0). Weights are exported to ONNX, downloaded once and cached by the browser.
+- **Faster than the original loop, same output.** The Kronos export adds a key/value cache, so the context is encoded once and shared by every sampled path. The browser engine is tested against the upstream PyTorch predictor.
+- **Live market data.** Binance (with a live websocket), Bybit, OKX and Coinbase are fetched directly from the browser. You can also load your own OHLCV CSV.
+- **Full sampling control.** Horizon, number of paths, temperature, top-p, top-k, seed, a start point in the past, and automatic re-forecasting on every candle close.
+- **A chart built from scratch.** Canvas, no chart library. Real and forecast candles share one time axis. Percentile fan, individual paths, volume, log scale, light and dark themes, inertial panning, pinch zoom, and a tooltip with every percentile. You can pin up to two forecasts for comparison.
+- **Honest evaluation.** Compare a forecast with what actually happened, or run a rolling backtest. Metrics: MAPE, skill against a "price stays flat" baseline, directional accuracy and band coverage.
+- **Export anything.** CSV, JSON, PNG, and a shareable link that restores the full configuration.
+- **Bilingual.** Every page is available in English and Spanish, with cross-linked `hreflang`.
 
-- **Modelos**: [Kronos](https://github.com/shiyu-coder/Kronos) mini / small / base (MIT) y
-  [Chronos-Bolt](https://github.com/amazon-science/chronos-forecasting) tiny / small (Apache-2.0).
-- **Datos**: Binance (con websocket en directo), Bybit, OKX, Coinbase y CSV propio.
-- **Predicción**: horizonte, número de trayectorias, temperatura, top-p, top-k, semilla, punto de
-  inicio en el pasado, predicción automática al cerrar cada vela.
-- **Gráfico propio en canvas** (`src/chart.ts`, sin librerías): velas reales y previstas en un mismo eje
-  de tiempo que continúa tras la última vela, abanico de percentiles, trayectorias, mediana con
-  animación de aparición, volumen, escala logarítmica y tema claro y oscuro. Arrastrar con inercia,
-  rueda o pellizco para ampliar, doble clic para volver a la predicción y ficha flotante con la vela y
-  los percentiles de cada paso. Se pueden fijar hasta dos predicciones para compararlas con otra.
-- **Evaluación**: comparación con lo ocurrido y backtest por ventanas (MAPE, habilidad frente a
-  «el precio no se mueve», dirección, cobertura de la banda).
-- **Salida**: CSV, JSON, PNG y enlace compartible con la configuración.
+<table>
+  <tr>
+    <td><img src="public/shots/app-light-en.jpg" alt="Light theme"></td>
+    <td><img src="public/shots/app-dark-en.jpg" alt="Dark theme"></td>
+  </tr>
+</table>
 
-## Cómo funciona la inferencia
+## Models
 
-El bucle de Kronos original recalcula todo el contexto en cada vela. `tools/export_kronos.py`
-reimplementa el modelo con los mismos pesos y una caché de claves/valores, y lo exporta en cuatro
-grafos ONNX:
+| Model | Parameters | Context | Download | Output |
+|---|---:|---:|---:|---|
+| Kronos-mini | 4.1 M | 2,048 candles | ≈ 34 MB | Full OHLCV candles, sampled paths |
+| Kronos-small | 24.7 M | 512 candles | ≈ 117 MB | Full OHLCV candles, sampled paths |
+| Kronos-base | 102.3 M | 512 candles | ≈ 429 MB | Full OHLCV candles, sampled paths |
+| Chronos-Bolt-tiny | 9 M | 2,048 values | ≈ 35 MB | 9 quantiles of the close |
+| Chronos-Bolt-small | 48 M | 2,048 values | ≈ 191 MB | 9 quantiles of the close |
 
-| Grafo | Entrada → salida |
+Download sizes include the tokenizer. All weights are 32-bit floats. `models/manifest.json` lists every file with its size and SHA-256. The app uses it for downloads, cache busting (`?v=<sha>`) and per-model limits.
+
+## How inference works
+
+The original Kronos loop re-encodes the whole context for every new candle. `tools/export_kronos.py` reimplements the model with the same weights and a key/value cache, then exports it as four ONNX graphs:
+
+| Graph | Input → output |
 |---|---|
-| `tok*_enc.onnx` | velas normalizadas → bits del tokenizador |
-| `<modelo>_lm.onnx` | tokens nuevos + caché → logits del token s1 + caché ampliada |
-| `<modelo>_s2.onnx` | estado + token s1 muestreado → logits del token s2 |
-| `tok*_dec.onnx` | bits → velas normalizadas |
+| `tok*_enc.onnx` | normalised candles → tokenizer bits |
+| `<model>_lm.onnx` | new tokens + cache → s1 token logits + extended cache |
+| `<model>_s2.onnx` | hidden state + sampled s1 token → s2 token logits |
+| `tok*_dec.onnx` | bits → normalised candles |
 
-`src/engine/kronos.ts` ejecuta el bucle: el contexto se procesa una sola vez y se comparte entre
-todas las trayectorias, y cada paso procesa un único token. En WebGPU la caché se queda en la GPU
-entre pasos. El muestreo (temperatura, top-k, top-p) se hace en JavaScript con una semilla
-reproducible. Si contexto + horizonte supera la ventana del modelo, por defecto se desliza un token
-por paso como en el original (la caché se reconstruye en cada paso, así que ese tramo es más lento).
-El «modo rápido» descarta hasta 64 tokens de golpe y reconstruye pocas veces: es mucho más rápido,
-pero el modelo ve algo menos de historia y la predicción ya no coincide con la del original.
+`src/engine/kronos.ts` drives the loop:
 
-Chronos-Bolt es un único grafo (`bolt_*.onnx`) que devuelve nueve cuantiles del cierre para 64
-pasos; los horizontes más largos se encadenan realimentando la mediana.
+- The context is processed once and shared across all sampled paths. Each step then feeds a single token.
+- On WebGPU the cache stays on the GPU between steps.
+- Sampling (temperature, top-k, top-p) runs in JavaScript with a seeded, reproducible RNG.
 
-## Desarrollo
+**Past the context window.** When context plus horizon exceeds the model's window, the default mode slides one token per step, exactly like the original. The cache is rebuilt on every one of those steps, so that stretch is slower. The optional **fast mode** drops up to 64 tokens at once and rebuilds rarely. It is much faster, but the model sees slightly less history, so its forecast no longer matches the original's.
+
+**Chronos-Bolt** is a single graph (`bolt_*.onnx`) that returns nine quantiles of the close for 64 steps. Longer horizons are chained by feeding the median back in.
+
+## Getting started
+
+Requires Node.js 24 or later. The tests use Node's built-in TypeScript support.
 
 ```bash
 npm install
-KRONOS_MODELS=/ruta/a/modelos npm run dev      # sirve /models/ desde esa carpeta
-KRONOS_MODELS=/ruta/a/modelos npm test         # compara el motor con PyTorch (decodificación voraz)
-npm run build
-./deploy.sh [/ruta/a/modelos]                  # copia dist/ (y los modelos) a la carpeta que sirve la web
+KRONOS_MODELS=/path/to/models npm run dev    # serves /models/ from that folder
+KRONOS_MODELS=/path/to/models npm test       # engine vs. upstream PyTorch (greedy decoding)
+npm run build                                # type-check and build into dist/
 ```
 
-Los modelos no están en el repositorio. Para regenerarlos (Python 3.12, ~2 GB de disco):
+Without `KRONOS_MODELS`, the engine tests are skipped and only the CSV and i18n tests run.
+
+### Exporting the models
+
+The weights are not stored in this repository. To regenerate them you need Python 3.12 and about 2 GB of disk:
 
 ```bash
 git clone --depth 1 https://github.com/shiyu-coder/Kronos.git upstream
 python3 -m venv venv && ./venv/bin/pip install torch --index-url https://download.pytorch.org/whl/cpu
 ./venv/bin/pip install numpy pandas einops huggingface_hub safetensors onnx onnxruntime tqdm chronos-forecasting
+
 ./venv/bin/python tools/export_kronos.py --upstream upstream --out models   # mini, small, base
-./venv/bin/python tools/verify_kronos.py --upstream upstream --out models   # diferencia máx. ~4e-5
+./venv/bin/python tools/verify_kronos.py --upstream upstream --out models   # max abs diff ≈ 4e-5
 ./venv/bin/python tools/export_chronos.py --out models                      # tiny, small
 ```
 
-`models/manifest.json` describe cada archivo con su tamaño y SHA-256; la web lo usa para la
-descarga, la caché (`?v=<sha>`) y los límites de cada modelo.
+`tools/make_reference.py` regenerates the PyTorch reference used by the tests, stored in `tests/fixtures/greedy.json`. `tools/make_demo.ts` rebuilds the sample forecast shown on the landing page:
 
-## Límites conocidos
+```bash
+KRONOS_MODELS=/path/to/models node tools/make_demo.ts > public/demo.json
+```
 
-- La ruta WebGPU se ha comprobado en Chromium con un adaptador por software (resultados iguales a
-  los de CPU), no en una GPU real. En modo automático, si WebGPU falla se reintenta en CPU.
-- Los modelos van en precisión de 32 bits; no hay variantes cuantizadas.
-- Ningún modelo predice mercados de forma fiable: el backtest está para comprobarlo.
+## Project structure
 
-## Alojarlo
+```
+src/
+  main.ts            app entry: UI state, forecasting and backtest flow
+  chart.ts           canvas chart (no dependencies)
+  engine/            inference in a Web Worker: Kronos loop, Chronos-Bolt, sampling, model store
+  data/              exchange sources (REST + websocket) and CSV import
+  site/              landing page, figures and shared header/footer partials
+  i18n.ts            t('…') helper; English strings in i18n.en.ts
+tools/               model export, verification, reference fixtures, R2 upload, demo
+tests/               engine parity, CSV parsing, translation coverage
+deploy/nginx.conf    production server config
+```
 
-Basta un servidor de archivos estáticos que sirva `dist/` y, en `/models/`, los archivos exportados
-con `manifest.json`. Opcionalmente, los pesos pueden descargarse de un CDN: define `VITE_MODELS_URL`
-al compilar (ver `.env.production`); `manifest.json` se sigue leyendo de `/models/` y esa carpeta hace de
-respaldo si el CDN falla. `tools/upload_r2.py` sube los modelos a un bucket de Cloudflare R2. Para que WebAssembly use varios hilos, todas las respuestas deben llevar
-`Cross-Origin-Opener-Policy: same-origin` y `Cross-Origin-Embedder-Policy: require-corp`.
-`deploy/nginx.conf` es la configuración usada en producción.
+| Route | Source | Content |
+|---|---|---|
+| `/` | `index.html`, `src/site/` | Landing page with a sample forecast (`public/demo.json`) |
+| `/app/` | `app/index.html`, `src/main.ts` | The app |
+| `/aviso-legal/`, `/privacidad/`, `/terminos/`, `/licencias/` | `*/index.html` | Legal pages |
 
-## Licencia
+English pages live under `/en/` (`/en/app/`, `/en/legal-notice/`, `/en/privacy/`, `/en/terms/`, `/en/licenses/`). Each language is static HTML with its own canonical URL, cross-linked `hreflang` (x-default points to English) and a bilingual sitemap. App and figure strings go through `t('Spanish text')`. `tests/i18n.test.ts` fails if any string lacks an English translation.
 
-Código bajo licencia [MIT](LICENSE). Kronos (MIT), Chronos-Bolt (Apache-2.0), ONNX Runtime Web
-(MIT), Inter (SIL OFL 1.1) y los iconos de Lucide (ISC) mantienen sus licencias; detalle en
-[/licencias/](https://kronos.aminox.dev/licencias/).
+## Self-hosting
+
+Any static file server works. Serve `dist/` and put the exported models, with their `manifest.json`, under `/models/`.
+
+- **Cross-origin isolation is required for multithreaded WebAssembly.** Every response must carry `Cross-Origin-Opener-Policy: same-origin` and `Cross-Origin-Embedder-Policy: require-corp`. See `deploy/nginx.conf`.
+- **Optional CDN for weights.** Set `VITE_MODELS_URL` at build time (see `.env.production`). `manifest.json` is still read from `/models/`, and that folder becomes the fallback if the CDN fails. `tools/upload_r2.py` uploads the models to a Cloudflare R2 bucket.
+- **Deploy script.** `./deploy.sh [/path/to/models]` builds and syncs `dist/` (and optionally the models) to `$KRONOS_DEPLOY_DIR`.
+
+## Known limitations
+
+- The WebGPU path was verified in Chromium with a software adapter, where results match the CPU, but not on physical GPUs. In automatic mode, a WebGPU failure retries on the CPU.
+- No quantised variants yet: all models are 32-bit floats.
+- No model forecasts markets reliably. That is what the backtest is for.
+
+## License
+
+The code is released under the [MIT License](LICENSE). Third-party components keep their own licenses:
+
+- Kronos (MIT)
+- Chronos-Bolt (Apache-2.0)
+- ONNX Runtime Web (MIT)
+- Inter (SIL OFL 1.1)
+- Lucide icons (ISC)
+
+Full details are on the [licenses page](https://kronos.aminox.dev/en/licenses/).
+
+## Acknowledgements
+
+Built on the work of the [Kronos](https://github.com/shiyu-coder/Kronos) authors (Shi et al.), Amazon Science's [Chronos](https://github.com/amazon-science/chronos-forecasting) team and the [ONNX Runtime](https://onnxruntime.ai/) project.
